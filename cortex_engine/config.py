@@ -24,6 +24,8 @@ DEFAULT_CONFIG = {
     "auto_detect_game": True,
     "monitor_interval_ms": 1500,
     "window_geometry": "",
+    "fps_hud_enabled": True,
+    "fps_source_path": "",
 }
 
 
@@ -95,6 +97,10 @@ class CortexConfig:
             self.data.get("auto_detect_game", True))
         geometry = self.data.get("window_geometry", "")
         self.data["window_geometry"] = geometry if isinstance(geometry, str) else ""
+        self.data["fps_hud_enabled"] = bool(
+            self.data.get("fps_hud_enabled", True))
+        source = self.data.get("fps_source_path", "")
+        self.data["fps_source_path"] = source if isinstance(source, str) else ""
 
     # ------------------------------------------------------------------
     # Acceso

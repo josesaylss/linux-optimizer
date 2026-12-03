@@ -27,6 +27,7 @@ from cortex_engine.config import CortexConfig
 from cortex_engine.cpu.module import CpuModule
 from cortex_engine.cpu.windows_module import WindowsCpuModule
 from cortex_engine.gaming.booster import GameBooster
+from cortex_engine.gaming.hud import CortexHudController
 from cortex_engine.gpu.module import GpuModule
 from cortex_engine.interface.pages import (
     ActivityPage,
@@ -89,6 +90,8 @@ class CortexWindow(QWidget):
                 self.config, self.activity, self.cpu, self.gpu, self.memory,
                 self.store)
         self.booster = GameBooster(activity=self.activity)
+        self.hud = CortexHudController(self.config, self)
+        self.hud.hidden.connect(self._on_hud_hidden)
         self.monitor = CortexMonitor(
             int(self.config.get("monitor_interval_ms", 1500)), self)
 
@@ -202,7 +205,7 @@ class CortexWindow(QWidget):
         return MemoryPage(self.memory, self.monitor)
 
     def _page_booster(self) -> BoosterPage:
-        return BoosterPage(self.booster, self.activity, self.config)
+        return BoosterPage(self.booster, self.activity, self.config, self.hud)
 
     def _page_activity(self) -> ActivityPage:
         return ActivityPage(self.activity)
@@ -239,6 +242,16 @@ class CortexWindow(QWidget):
             self.activity.log(message, "INFO")
         else:
             error_dialog(self, "Linux Optimizer", message)
+
+    def _on_hud_hidden(self) -> None:
+        for page in getattr(self, "pages", []):
+            callback = getattr(page, "on_hud_hidden", None)
+            if callable(callback):
+                callback()
+
+    def shutdown(self) -> None:
+        """Cierra el HUD flotante antes de cerrar la aplicación."""
+        self.hud.shutdown()
 
     def set_active(self, active: bool) -> None:
         """Activa/desactiva la monitorización según el modo visible."""
@@ -285,6 +298,7 @@ class CortexWindow(QWidget):
 
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt)
         self.monitor.stop()
+        self.shutdown()
         self.save_geometry()
         self.activity.log(f"{APP_NAME} cerrado.", "INFO")
         wait_for_workers()

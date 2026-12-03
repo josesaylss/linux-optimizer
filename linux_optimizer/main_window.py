@@ -279,5 +279,6 @@ class MainWindow(QMainWindow):
         if self._cortex_view is not None:
             self._cortex_view.save_geometry()
             self._cortex_view.set_active(False)
+            self._cortex_view.shutdown()
         wait_for_workers()
         super().closeEvent(event)

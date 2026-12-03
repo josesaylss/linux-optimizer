@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
     QSpinBox,
     QVBoxLayout,
@@ -635,13 +636,18 @@ class MemoryPage(Page):
 # ----------------------------------------------------------------------------
 
 class BoosterPage(Page):
-    def __init__(self, booster, activity, config, parent: QWidget | None = None):
+    def __init__(self, booster, activity, config, hud=None,
+                 parent: QWidget | None = None):
         super().__init__("Game Booster",
                          "Detecta el juego activo y prioriza su proceso",
                          parent)
         self.booster = booster
         self.activity = activity
         self.config = config
+        self.hud = hud
+        self._hud_dismissed = False
+        self._hud_active = False
+        self._was_boosted = False
 
         card = Card()
         card.body.addWidget(SectionTitle("Juego detectado"))
@@ -651,6 +657,23 @@ class BoosterPage(Page):
         card.body.addWidget(self._game)
         self._process = _muted("")
         card.body.addWidget(self._process)
+
+        card.body.addWidget(SectionTitle("Medidor de FPS"))
+        self._hud_check = QCheckBox(
+            "Mostrar HUD flotante cuando el juego esté priorizado")
+        self._hud_check.setChecked(bool(config.get("fps_hud_enabled", True)))
+        self._hud_check.toggled.connect(self._on_hud_toggle)
+        card.body.addWidget(self._hud_check)
+        self._hud_status = _muted(
+            "FPS: MangoHud" if not platform_info.IS_WINDOWS else
+            "FPS: CSV de PresentMon/RTSS (configurable en Ajustes)")
+        card.body.addWidget(self._hud_status)
+        hud_row = QHBoxLayout()
+        self._hud_btn = QPushButton("Ver HUD")
+        self._hud_btn.clicked.connect(self.toggle_hud)
+        hud_row.addWidget(self._hud_btn)
+        hud_row.addStretch(1)
+        card.body.addLayout(hud_row)
 
         card.body.addWidget(SectionTitle("Selección manual"))
         manual_row = QHBoxLayout()
@@ -690,14 +713,16 @@ class BoosterPage(Page):
                 "visibles. Si no lo detecta, usa «Selección manual». Al "
                 "priorizar se asigna prioridad Alta de Windows y se restaura "
                 "la original con «Quitar prioridad». No se cierra ningún "
-                "proceso y no hace falta elevar permisos.")
+                "proceso y no hace falta elevar permisos. El HUD de FPS usa "
+                "el CSV de PresentMon/RTSS si está disponible.")
         else:
             help_text = (
                 "Cortex detecta el juego por el registro de MangoHud. Al "
                 "priorizarlo se le asigna más CPU (nice negativo) y prioridad "
                 "de E/S, con un único pkexec. Si no lo detecta, usa "
                 "«Selección manual». «Quitar prioridad» restaura el valor "
-                "original. No se cierra ningún proceso.")
+                "original. El HUD de FPS usa MangoHud. No se cierra ningún "
+                "proceso.")
         help_card.body.addWidget(_muted(help_text))
         self.body.addWidget(help_card)
         self.body.addStretch(1)
@@ -709,6 +734,54 @@ class BoosterPage(Page):
         activity.changed.connect(self.refresh)
         self.refresh_processes()
         self.refresh()
+
+    # ------------------------------------------------------------------
+    # HUD de FPS
+    # ------------------------------------------------------------------
+
+    def on_hud_hidden(self) -> None:
+        """El usuario cerró el HUD: no volver a abrirlo durante este boost."""
+        if self._hud_active:
+            self._hud_dismissed = True
+
+    def _on_hud_toggle(self, enabled: bool) -> None:
+        self.config.set("fps_hud_enabled", bool(enabled))
+        self.config.save()
+        self._hud_dismissed = not enabled
+        self.refresh()
+
+    def toggle_hud(self) -> None:
+        if self.hud is None:
+            error_dialog(self, "HUD de FPS", "El HUD no está disponible.")
+            return
+        if self.hud.is_running():
+            self._hud_dismissed = True
+            self.hud.hide()
+        else:
+            self._hud_dismissed = False
+            self.hud.show()
+            self.activity.log("HUD de FPS mostrado manualmente.", "INFO")
+        self.refresh()
+
+    def _track_boost(self, boosted) -> bool:
+        active = bool(boosted)
+        if active and not self._was_boosted:
+            self._hud_dismissed = False
+        self._was_boosted = active
+        return active
+
+    def _sync_hud(self, boosted: bool) -> None:
+        if self.hud is None:
+            return
+        wanted = (boosted and self._hud_check.isChecked()
+                  and not self._hud_dismissed)
+        if wanted and not self.hud.is_running():
+            self.hud.show()
+            self.activity.log("HUD de FPS activado con el Game Booster.", "OK")
+        elif not wanted and self.hud.is_running():
+            self.hud.hide()
+        self._hud_active = wanted
+        self._hud_btn.setText("Ocultar HUD" if self.hud.is_running() else "Ver HUD")
 
     def refresh_processes(self) -> None:
         """Actualiza la lista desplegable de procesos para selección manual."""
@@ -763,10 +836,12 @@ class BoosterPage(Page):
                     "Actívala en Ajustes para detectar juegos automáticamente.")
                 self._unboost_btn.setEnabled(False)
             self._boost_btn.setEnabled(False)
+            self._sync_hud(self._track_boost(boosted))
             return
         game = self.booster.active_game()
         process = self.booster.find_process()
         boosted = self.booster.boosted()
+        self._sync_hud(self._track_boost(boosted))
         if game:
             self._game.setText(game["name"])
         else:
@@ -924,6 +999,25 @@ class SettingsPage(Page):
         self._auto.setChecked(bool(config.get("auto_detect_game", True)))
         general.body.addWidget(self._auto)
 
+        self._fps_hud = QCheckBox(
+            "Mostrar HUD de FPS cuando el Game Booster esté activo")
+        self._fps_hud.setChecked(bool(config.get("fps_hud_enabled", True)))
+        general.body.addWidget(self._fps_hud)
+        source_row = QHBoxLayout()
+        source_row.addWidget(QLabel("CSV de FPS"))
+        self._fps_source = QLineEdit(
+            str(config.get("fps_source_path", "") or ""))
+        self._fps_source.setPlaceholderText(
+            "PresentMon/RTSS; vacío = detectar automáticamente")
+        source_row.addWidget(self._fps_source, 1)
+        source_btn = QPushButton("Examinar…")
+        source_btn.clicked.connect(self._browse_fps_source)
+        source_row.addWidget(source_btn)
+        general.body.addLayout(source_row)
+        general.body.addWidget(_muted(
+            "En Linux se usa MangoHud. En Windows, si no hay CSV, el HUD "
+            "indica que no hay fuente de FPS."))
+
         save = QPushButton("Guardar configuración")
         save.setObjectName("accentButton")
         save.clicked.connect(self.save)
@@ -986,9 +1080,18 @@ class SettingsPage(Page):
         self._restore_btn.setEnabled(available)
         self._discard_btn.setEnabled(available)
 
+    def _browse_fps_source(self) -> None:
+        path, _filter = QFileDialog.getOpenFileName(
+            self, "Archivo CSV de FPS", str(Path.home()),
+            "Registro CSV (*.csv)")
+        if path:
+            self._fps_source.setText(path)
+
     def save(self) -> None:
         self.config.set("monitor_interval_ms", int(self._interval.value()))
         self.config.set("auto_detect_game", self._auto.isChecked())
+        self.config.set("fps_hud_enabled", self._fps_hud.isChecked())
+        self.config.set("fps_source_path", self._fps_source.text().strip())
         self.config.save()
         self.monitor.set_interval(int(self._interval.value()))
         self.activity.log("Configuración de Cortex guardada.", "OK")
@@ -1022,6 +1125,8 @@ class SettingsPage(Page):
             return
         self._interval.setValue(int(self.config.get("monitor_interval_ms", 1500)))
         self._auto.setChecked(bool(self.config.get("auto_detect_game", True)))
+        self._fps_hud.setChecked(bool(self.config.get("fps_hud_enabled", True)))
+        self._fps_source.setText(str(self.config.get("fps_source_path", "") or ""))
         self.monitor.set_interval(int(self._interval.value()))
         self.activity.log(
             f"Configuración importada desde {path} ({', '.join(keys)}).", "OK")
@@ -1037,6 +1142,8 @@ class SettingsPage(Page):
         self.config.save()
         self._interval.setValue(int(self.config.get("monitor_interval_ms", 1500)))
         self._auto.setChecked(bool(self.config.get("auto_detect_game", True)))
+        self._fps_hud.setChecked(bool(self.config.get("fps_hud_enabled", True)))
+        self._fps_source.setText(str(self.config.get("fps_source_path", "") or ""))
         self.monitor.set_interval(int(self._interval.value()))
         self.activity.log("Configuración de Cortex restablecida.", "INFO")
         info_dialog(self, "Ajustes", "Configuración restablecida.")

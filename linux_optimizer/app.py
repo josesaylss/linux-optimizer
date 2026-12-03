@@ -24,6 +24,11 @@ def _setup_logging() -> None:
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv if argv is None else argv)
 
+    # Proceso auxiliar del HUD flotante de Cortex (se lanza desde Game Booster).
+    if "--fps-hud" in argv:
+        from cortex_engine.fps_hud_app import main as fps_hud_main
+        return fps_hud_main([arg for arg in argv if arg != "--fps-hud"])
+
     # Una sola aplicación y una sola ventana con dos modos. ``--cortex``
     # inicia directamente en el modo Cortex; no abre otro proceso.
     cortex_mode = "--cortex" in argv

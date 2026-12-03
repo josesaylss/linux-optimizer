@@ -50,6 +50,8 @@ def test_config_defaults_and_validation(tmp_path):
     config = CortexConfig(path=tmp_path / "cortex.json")
     assert config.get("monitor_interval_ms") == 1500
     assert config.get("profile") == ""
+    assert config.get("fps_hud_enabled") is True
+    assert config.get("fps_source_path") == ""
     config.set("monitor_interval_ms", 100)
     assert config.get("monitor_interval_ms") == 500
     config.set("monitor_interval_ms", 999999)
@@ -65,6 +67,8 @@ def test_config_export_import_roundtrip(tmp_path):
     source.set("profile", "balanced")
     source.set("monitor_interval_ms", 2000)
     source.set("auto_detect_game", False)
+    source.set("fps_hud_enabled", False)
+    source.set("fps_source_path", r"C:\Games\PresentMon.csv")
     exported = source.export_to(tmp_path / "export.json")
     payload = json.loads(exported.read_text())
     assert payload["exported_by"].startswith("Cortex Gaming Engine")
@@ -75,6 +79,8 @@ def test_config_export_import_roundtrip(tmp_path):
     assert target.get("profile") == "balanced"
     assert target.get("monitor_interval_ms") == 2000
     assert target.get("auto_detect_game") is False
+    assert target.get("fps_hud_enabled") is False
+    assert target.get("fps_source_path") == r"C:\Games\PresentMon.csv"
 
     bad = tmp_path / "bad.json"
     bad.write_text("[]", encoding="utf-8")
@@ -505,6 +511,9 @@ def test_cortex_window_has_independent_pages(app, tmp_path, monkeypatch):
                             if type(page).__name__ == "BoosterPage")
         assert booster_page._process_combo is not None
         assert booster_page._manual_btn is not None
+        assert booster_page._hud_check.isChecked() is True
+        assert booster_page._hud_btn.text() == "Ver HUD"
+        assert window.hud is not None
         assert "cortexSidebar" in CORTEX_QSS
         assert "cortexLaunch" in open(
             Path(__file__).resolve().parents[1] /

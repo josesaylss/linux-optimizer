@@ -71,14 +71,20 @@ descomprime en una carpeta temporal.
     Ubisoft y EA (o ventanas visibles) y asigna prioridad Alta del proceso
     con `psutil`, sin cerrar procesos ni pedir contraseña. Si no detecta el
     juego, usa «Selección manual» para elegir cualquier proceso en ejecución.
+  - HUD flotante de FPS ligado al Game Booster: arrastrable, fijable y siempre
+    visible. En Windows lee el CSV de PresentMon o RTSS (se detecta en
+    `Documents\PresentMon`, `Documents\RTSS` y carpetas habituales, o se elige
+    un archivo en Ajustes). Si no hay fuente, el HUD lo indica.
   - Configuración, registro e instantánea en `%APPDATA%` y `%LOCALAPPDATA%`.
 
 ## Limitaciones deliberadas en Windows
 
 - **Servicios del sistema** y **Energía** se ocultan: dependen de systemd y de
   pkexec, que no existen en Windows. Los perfiles de Cortex usan `powercfg`.
-- **HUD y FPS** no están portados: dependen de MangoHud, X11/XWayland y del
-  socket `/tmp/mangoapp`.
+- El HUD de **Linux** usa MangoHud (socket `/tmp/mangoapp` y CSV) y necesita
+  XWayland para fijar la posición con coordenadas reales. En **Windows** no hay
+  fuente de FPS nativa: sin PresentMon/RTSS el HUD muestra «sin fuente», pero
+  el Game Booster y el resto de funciones siguen operativos.
 - Cortex **no cambia relojes ni energía de GPU** en Windows; para eso usa el
   panel de NVIDIA, AMD o Intel. No se fuerza ningún valor a ciegas.
 - Swappiness, `max_map_count`, `drop_caches` y governors de CPU no existen en

@@ -35,6 +35,9 @@ datas = [
 hiddenimports = [
     "cortex_engine",
     "cortex_engine.main",
+    "cortex_engine.fps_hud_app",
+    "cortex_engine.gaming.fps",
+    "cortex_engine.gaming.hud",
     "cortex_engine.interface.window",
     "cortex_engine.interface.pages",
     "cortex_engine.interface.theme",
